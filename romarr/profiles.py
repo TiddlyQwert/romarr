@@ -486,18 +486,26 @@ def release_id(release) -> str:
             f"{getattr(release, 'size', 0)}").lower()
 
 
-def blocklist_ids(release) -> tuple[str, ...]:
-    """Every blocklist identity that refuses `release`.
+def platform_block_id(entry_id: str, platform: str) -> str:
+    """The blocklist identity of a release refused for one platform only."""
+    return f"{entry_id}@platform:{platform}"
+
+
+def blocklist_ids(release, platform: str = "") -> tuple[str, ...]:
+    """Every blocklist identity that refuses `release` for `platform`.
 
     The release itself, and for one file picked out of a collection torrent
     that file alone: a collection that turned out not to hold one game is
-    blocked for that game, not for every other game it does hold.
+    blocked for that game, not for every other game it does hold. With a
+    `platform` slug, also the identity of a release that held nothing for that
+    platform.
     """
     base = release_id(release)
     path = (getattr(release, "torrent_file_path", "")
             if getattr(release, "file_selection_required", False) else "")
     scope = scoped_path(path)
-    return (base, f"{base}#{scope}") if scope else (base,)
+    ids = (base, f"{base}#{scope}") if scope else (base,)
+    return (*ids, platform_block_id(base, platform)) if platform else ids
 
 
 def scoped_path(path: str) -> str:
@@ -563,15 +571,19 @@ class Blocklist:
     def remove(self, entry_id: str) -> bool:
         return self._entries.pop(str(entry_id), None) is not None
 
-    def reason_for(self, release) -> str:
-        for ident in blocklist_ids(release):
+    def reason_for(self, release, platform: str = "") -> str:
+        for ident in blocklist_ids(release, platform):
             entry = self._entries.get(ident)
             if entry:
                 return entry["reason"]
         return ""
 
+    def refuses(self, release, platform: str = "") -> bool:
+        """Whether `release` is blocked outright, or for this platform."""
+        return any(ident in self._entries for ident in blocklist_ids(release, platform))
+
     def __contains__(self, release) -> bool:
-        return any(ident in self._entries for ident in blocklist_ids(release))
+        return self.refuses(release)
 
     def as_items(self) -> list[dict]:
         return sorted(self._entries.values(),

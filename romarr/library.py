@@ -352,6 +352,9 @@ class ImportResult:
     import_method: str = ""
     fallback_reason: str = ""
     sha1: str = ""
+    #: The download was read and holds files, none of them for this platform.
+    #: That is the release's doing, unlike a missing path or a full disc.
+    no_rom: bool = False
 
 
 def is_safe_name(name: str, root: Path) -> bool:
@@ -2247,7 +2250,11 @@ def _import_rom_from_source(source, candidates, chosen_sets, download, platform,
     if not chosen_sets:
         return [ImportResult(
             False, None,
-            f"no {platform.name} ROM among {len(candidates)} file(s)")]
+            f"no {platform.name} ROM among {len(candidates)} file(s)",
+            # An archive left among the files was not looked into, so what it
+            # holds is not known and the release is not blamed.
+            no_rom=bool(candidates) and not any(
+                str(name).lower().endswith(ARCHIVE_SUFFIXES) for name in candidates))]
 
     # Optional request-aware gate: deliberately NOT activated by scheduled
     # imports until app.py binds it to a durable queue/source identity. Manual

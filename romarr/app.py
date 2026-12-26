@@ -153,7 +153,8 @@ from .notify import (ON_BAD_DUMP, ON_FAILURE, Message, Notifier,
                      failed, grabbed, import_digest, imported,
                      FIELD_HELP, FIELD_LABELS, send_test,
                      update_available)
-from .profiles import Blocklist, ReleaseProfile, release_id, scoped_path
+from .profiles import (Blocklist, ReleaseProfile, platform_block_id, release_id,
+                       scoped_path)
 from .upgrade import MANUAL_EXTENSIONS, is_upgrade, normalise_tag, scan as scan_directory
 from .metadata import (Metadata, calendar as metadata_calendar,
                        igdb_alternative_titles_for, igdb_catalog_config,
@@ -8149,7 +8150,12 @@ class ROMarr:
             row.failure_scope = scope
         if not self._keeps_seeding(row):
             self._remove_dead_from_client(row)
-        block_as = f"{row.release_id}#{scope}" if scope else row.release_id
+        if scope:
+            block_as = f"{row.release_id}#{scope}"
+        elif row.failure_platform:
+            block_as = platform_block_id(row.release_id, row.failure_platform)
+        else:
+            block_as = row.release_id
         self.block_id(block_as, title=row.release,
                       indexer=row.indexer, size=row.size,
                       reason=reason, game=row.game, platform=row.platform,
@@ -8660,7 +8666,7 @@ class ROMarr:
                     for q in self.queue:
                         if q.state == "failed" and _same_job(q):
                             q.state, q.detail, q.at = "grabbed", "re-queued after unblock", now_iso()
-                            q.waited_at = q.failure_scope = ""
+                            q.waited_at = q.failure_scope = q.failure_platform = ""
                             q.release_fault = q.blocklisted = False
                             if not q.download_client:
                                 q.download_client = client_id
@@ -18010,6 +18016,13 @@ class ROMarr:
                 # Marked so the scheduled sweep never re-attempts it; the
                 # Tasks page button clears failure marks to retry.
                 queue_item.state = "imported" if all_ok else "import-failed"
+                if not all_ok and all(getattr(o, "no_rom", False) for o in outcomes):
+                    # It downloaded and was read, and holds nothing for this
+                    # platform. Left unblamed, the next search takes the same
+                    # release again, for the same end.
+                    queue_item.release_fault = queue_item.download_complete = True
+                    queue_item.failure_platform = platform.slug
+                    queue_item.detail = str(outcomes[0].reason)
                 if all_ok:
                     queue_item.imported_at = now_iso()
                     self._note_import_success(queue_item.game, queue_item.platform)

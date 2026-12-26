@@ -223,6 +223,10 @@ class QueueItem:
     # The one collection file a client said is missing, kept on the row so
     # retiring it after a restart still blocks only that file.
     failure_scope: str = ""
+    # The platform a finished download held no ROM for. A DS game grabbed for
+    # a GBA request is a good release of the wrong game, so it is blocked for
+    # the platform that refused it and stays available to the other.
+    failure_platform: str = ""
     retained_torrent_hash: str = ""
     import_preview: dict = field(default_factory=dict)
     import_intent: dict = field(default_factory=dict)
