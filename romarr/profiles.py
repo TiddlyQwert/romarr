@@ -491,6 +491,11 @@ def platform_block_id(entry_id: str, platform: str) -> str:
     return f"{entry_id}@platform:{platform}"
 
 
+def without_platform(entry_id: str, platform: str) -> str:
+    """The identity a `platform_block_id` was made from; any other id as it is."""
+    return entry_id.removesuffix(platform_block_id("", platform)) if platform else entry_id
+
+
 def blocklist_ids(release, platform: str = "") -> tuple[str, ...]:
     """Every blocklist identity that refuses `release` for `platform`.
 

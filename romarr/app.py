@@ -154,7 +154,7 @@ from .notify import (ON_BAD_DUMP, ON_FAILURE, Message, Notifier,
                      FIELD_HELP, FIELD_LABELS, send_test,
                      update_available)
 from .profiles import (Blocklist, ReleaseProfile, platform_block_id, release_id,
-                       scoped_path)
+                       scoped_path, without_platform)
 from .upgrade import MANUAL_EXTENSIONS, is_upgrade, normalise_tag, scan as scan_directory
 from .metadata import (Metadata, calendar as metadata_calendar,
                        igdb_alternative_titles_for, igdb_catalog_config,
@@ -8585,7 +8585,8 @@ class ROMarr:
 
         Returns ``(client_id, download_id, is_completed)`` or ``("", "", False)``.
         """
-        entry_id = str(entry.get("id") or "").strip().lower()
+        entry_id = without_platform(str(entry.get("id") or "").strip().lower(),
+                                    str(entry.get("platform") or "").strip())
         btih = entry_id[5:] if entry_id.startswith("btih:") else ""
         wanted_id = str(entry.get("download_id") or "").strip().lower()
         wanted_title = str(entry.get("title") or "").strip().casefold()
@@ -8651,6 +8652,8 @@ class ROMarr:
             title = str(entry.get("title") or "").strip()
             game = str(entry.get("game") or title).strip()
             platform = str(entry.get("platform") or "").strip()
+            # A row is known by its release; the platform is the block's own.
+            blocked_release = without_platform(str(entry_id), platform)
             client_id, dl_id, is_completed = self._find_client_download_for_block(entry)
             if client_id and dl_id:
                 with self.store._lock:
@@ -8661,7 +8664,7 @@ class ROMarr:
                     # A failed row that was kept in the queue runs again for its own client.
                     restored = False
                     for q in self.queue:
-                        if q.state == "failed" and _same_job(q):
+                        if q.state in ("failed", "import-failed") and _same_job(q):
                             q.state, q.detail, q.at = "grabbed", "re-queued after unblock", now_iso()
                             q.waited_at = q.failure_scope = q.failure_platform = ""
                             q.release_fault = q.blocklisted = False
@@ -8672,7 +8675,7 @@ class ROMarr:
                         self.store.save()
                     already = any(
                         _same_job(q)
-                        or (q.release_id and q.release_id == str(entry_id)
+                        or (q.release_id and q.release_id == blocked_release
                             and q.state in ("queued", "grabbed", "import-review"))
                         for q in self.queue
                     )
@@ -8686,7 +8689,7 @@ class ROMarr:
                         detail="re-queued after unblock",
                         indexer=str(entry.get("indexer") or ""),
                         size=int(entry.get("size") or 0),
-                        release_id=str(entry_id),
+                        release_id=blocked_release,
                         download_client=client_id,
                         download_id=dl_id,
                         manual=bool(entry.get("manual", False)),

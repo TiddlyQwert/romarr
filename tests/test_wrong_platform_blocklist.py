@@ -24,7 +24,7 @@ from romarr.selection import Release, judge
 
 GBA, NDS = by_slug("gba"), by_slug("nds")
 TITLE = "Bionicle Heroes (us)"
-JOB = "SABnzbd_nzo_ds1"
+JOB = "d20296b6-8928-4f64-b6e8-2c3f3331f712"  # as SABnzbd 5 names a job
 
 
 def release(title=TITLE, size=34_478_809):
@@ -129,10 +129,9 @@ def test_an_empty_folder_is_not_the_fault_of_the_release(tmp_path):
 
 
 @pytest.mark.parametrize("name", [
-    "part.rar", "game.7z", "game.7z.002", "game.r00", "game.z01", "game.001",
-    "Game.gba.partial", "Game.gba.part", "Game.gba.!qB"])
-def test_a_file_nobody_could_read_does_not_blame_the_release(tmp_path, monkeypatch, name):
-    """An unopened archive, a lone volume or a file still being written may be the ROM."""
+    "part.rar", "game.7z", "game.7z.002", "game.r00", "game.z01", "game.001"])
+def test_an_archive_nobody_opened_does_not_blame_the_release(tmp_path, monkeypatch, name):
+    """An unopened archive or a lone volume may hold the ROM."""
     from romarr import library
 
     class Source:
@@ -149,6 +148,45 @@ def test_a_file_nobody_could_read_does_not_blame_the_release(tmp_path, monkeypat
     (tmp_path / "dl").mkdir()
     [result] = import_rom(tmp_path / "dl", GBA, tmp_path / "lib")
     assert not result.ok and not result.no_rom
+
+
+@pytest.mark.parametrize("name", ["Game.gba.partial", "Game.gba.part", "Game.gba.!qB", "Game.tmp"])
+def test_a_file_still_being_written_does_not_blame_the_release(tmp_path, name):
+    folder = tmp_path / "dl"
+    folder.mkdir()
+    (folder / name).write_bytes(b"\x00" * 64)
+    [result] = import_rom(folder, GBA, tmp_path / "lib")
+    assert not result.ok and not result.no_rom
+
+
+def test_a_finished_archives_tmp_member_is_no_excuse(tmp_path):
+    """Everything in an archive that was read is complete, whatever its name."""
+    archive = tmp_path / "g.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr("Bionicle Heroes (us).nds", b"\x00" * 64)
+        out.writestr("readme.tmp", b"x")
+    [result] = import_rom(archive, GBA, tmp_path / "lib")
+    assert result.no_rom
+
+
+@pytest.mark.parametrize("keep_row", [True, False])
+def test_an_unblocked_release_that_fails_again_is_blocked_again(tmp_path, keep_row):
+    """The row comes back under the release's own id, not under the block's."""
+    app, row = service(tmp_path, {"Bionicle Heroes (us).nds": b"\x00" * 4096})
+    app.store.settings["auto_clear_failed_queue"] = not keep_row
+    finished = list(app.clients[0]._session.slots)
+    app.import_finished()
+    app.retire_dead_downloads()
+    entry = platform_block_id(row.release_id, "gba")
+
+    app.clients[0]._session.slots = finished   # the download is still there
+    assert app.unblock_and_recover(entry)["requeued"]
+    assert not app.blocklist.refuses(release(), "gba")
+    assert {q.release_id for q in app.queue if q.download_id} == {row.release_id}
+
+    app.import_finished(retry_failed=True)
+    assert app.retire_dead_downloads()["blocklisted"] == 1
+    assert app.blocklist.refuses(release(), "gba") and app.blocklist.get(entry)
 
 
 def test_only_a_download_that_was_read_reports_no_rom(tmp_path):

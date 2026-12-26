@@ -64,16 +64,17 @@ def is_archive_name(name):
 _SPLIT_VOLUME = re.compile(r"\.(?:\d{3}|[r-z]\d{2})$", re.IGNORECASE)
 
 
-def _unread_name(name: str) -> bool:
+def _unread_name(name: str, *, unpacked: bool = False) -> bool:
     """Whether a file's name says its contents are not known yet.
 
     An archive nobody opened, one volume of an incomplete set, or a file its
-    client is still writing may each hold the ROM.
+    client is still writing may each hold the ROM. A member `unpacked` from an
+    archive is complete whatever it is called.
     """
     from .downloaders import IN_PROGRESS_SUFFIXES
 
     return (is_archive_name(name) or _SPLIT_VOLUME.search(name) is not None
-            or PurePosixPath(name).suffix.lower() in IN_PROGRESS_SUFFIXES)
+            or (not unpacked and PurePosixPath(name).suffix.lower() in IN_PROGRESS_SUFFIXES))
 
 
 #: Handled by the standard library, with no tool to install.
@@ -2269,7 +2270,9 @@ def _import_rom_from_source(source, candidates, chosen_sets, download, platform,
             False, None,
             f"no {platform.name} ROM among {len(candidates)} file(s)",
             # A file whose contents are not known does not blame the release.
-            no_rom=bool(candidates) and not any(_unread_name(str(n)) for n in candidates))]
+            no_rom=bool(candidates) and not any(
+                _unread_name(str(name), unpacked=_came_from_archive(source, (name,)))
+                for name in candidates))]
 
     # Optional request-aware gate: deliberately NOT activated by scheduled
     # imports until app.py binds it to a durable queue/source identity. Manual
