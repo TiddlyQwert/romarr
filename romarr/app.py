@@ -6151,7 +6151,7 @@ class ROMarr:
                         return {"error": "this download was imported or removed; "
                                          "refresh the queue"}
                     item.import_intent = intent
-                    item.state = "grabbed"
+                    item.import_again()
                     item.detail = "Import selection saved; source download will be retained"
                     item.import_preview = preview
                 self.store.save()
@@ -6195,7 +6195,7 @@ class ROMarr:
                 item = self.store.queue_row(item.id)
                 if item is None:
                     return {"ok": False, "error": "no such queue item"}
-                item.state = "grabbed"
+                item.import_again()
                 self.store.save()
             return {"ok": True, "import_retry": True}
         if action == "retry":
@@ -6344,7 +6344,7 @@ class ROMarr:
         with self.store._lock:
             rows = [row for row in self.queue if self._is_failed_import(row)]
             for row in rows:
-                row.state = "grabbed"
+                row.import_again()
             if rows:
                 self.store.save()
         return len(rows)
@@ -8150,12 +8150,9 @@ class ROMarr:
             row.failure_scope = scope
         if not self._keeps_seeding(row):
             self._remove_dead_from_client(row)
-        if scope:
-            block_as = f"{row.release_id}#{scope}"
-        elif row.failure_platform:
-            block_as = platform_block_id(row.release_id, row.failure_platform)
-        else:
-            block_as = row.release_id
+        block_as = f"{row.release_id}#{scope}" if scope else row.release_id
+        if row.failure_platform:
+            block_as = platform_block_id(block_as, row.failure_platform)
         self.block_id(block_as, title=row.release,
                       indexer=row.indexer, size=row.size,
                       reason=reason, game=row.game, platform=row.platform,
@@ -17567,7 +17564,7 @@ class ROMarr:
                 for item in self.queue:
                     if item.state == "import-failed" or (
                             item.state == "import-review" and item.detail.startswith(ALREADY_THERE)):
-                        item.state = "grabbed"
+                        item.import_again()
             self.store.save()
         def notify(message: Message):
             if messages is not None and message.event in (ON_FAILURE, ON_BAD_DUMP):
@@ -18016,13 +18013,6 @@ class ROMarr:
                 # Marked so the scheduled sweep never re-attempts it; the
                 # Tasks page button clears failure marks to retry.
                 queue_item.state = "imported" if all_ok else "import-failed"
-                if not all_ok and all(getattr(o, "no_rom", False) for o in outcomes):
-                    # It downloaded and was read, and holds nothing for this
-                    # platform. Left unblamed, the next search takes the same
-                    # release again, for the same end.
-                    queue_item.release_fault = queue_item.download_complete = True
-                    queue_item.failure_platform = platform.slug
-                    queue_item.detail = str(outcomes[0].reason)
                 if all_ok:
                     queue_item.imported_at = now_iso()
                     self._note_import_success(queue_item.game, queue_item.platform)
@@ -18054,6 +18044,13 @@ class ROMarr:
                              for o in outcomes if o.ok} - {""}
                     if notes:
                         queue_item.detail = "; ".join(sorted(notes))
+                if not all_ok and all(getattr(o, "no_rom", False) for o in outcomes):
+                    # It downloaded and was read, and holds nothing for this
+                    # platform. Left unblamed, the next search takes the same
+                    # release again, for the same end.
+                    queue_item.release_fault = queue_item.download_complete = True
+                    queue_item.failure_platform = platform.slug
+                    queue_item.detail = str(outcomes[0].reason)
                 in_the_way = next((str(o.reason) for o in outcomes
                                    if not o.ok and str(o.reason).startswith(ALREADY_THERE)), "")
                 if (in_the_way and platform.slug in PACKAGE_PLATFORMS and not queue_item.manual

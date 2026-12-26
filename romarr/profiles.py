@@ -497,15 +497,17 @@ def blocklist_ids(release, platform: str = "") -> tuple[str, ...]:
     The release itself, and for one file picked out of a collection torrent
     that file alone: a collection that turned out not to hold one game is
     blocked for that game, not for every other game it does hold. With a
-    `platform` slug, also the identity of a release that held nothing for that
-    platform.
+    `platform` slug, also each of those for that platform alone: a release, or
+    one file of a collection, that held nothing for it.
     """
     base = release_id(release)
     path = (getattr(release, "torrent_file_path", "")
             if getattr(release, "file_selection_required", False) else "")
     scope = scoped_path(path)
     ids = (base, f"{base}#{scope}") if scope else (base,)
-    return (*ids, platform_block_id(base, platform)) if platform else ids
+    if platform:
+        ids += tuple(platform_block_id(ident, platform) for ident in ids)
+    return ids
 
 
 def scoped_path(path: str) -> str:

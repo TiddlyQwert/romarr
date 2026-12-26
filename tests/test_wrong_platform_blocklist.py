@@ -128,9 +128,11 @@ def test_an_empty_folder_is_not_the_fault_of_the_release(tmp_path):
     assert not row.failure_platform and len(app.blocklist) == 0
 
 
-@pytest.mark.parametrize("name", ["part.rar", "game.7z"])
-def test_an_archive_nothing_looked_into_does_not_blame_the_release(tmp_path, monkeypatch, name):
-    """What an unread archive holds is not known, so it may be the ROM."""
+@pytest.mark.parametrize("name", [
+    "part.rar", "game.7z", "game.7z.002", "game.r00", "game.z01", "game.001",
+    "Game.gba.partial", "Game.gba.part", "Game.gba.!qB"])
+def test_a_file_nobody_could_read_does_not_blame_the_release(tmp_path, monkeypatch, name):
+    """An unopened archive, a lone volume or a file still being written may be the ROM."""
     from romarr import library
 
     class Source:
@@ -156,6 +158,44 @@ def test_only_a_download_that_was_read_reports_no_rom(tmp_path):
     [read] = import_rom(archive, GBA, tmp_path / "lib")
     [missing] = import_rom(tmp_path / "gone.zip", GBA, tmp_path / "lib")
     assert read.no_rom and not missing.no_rom
+
+
+def test_a_file_of_a_collection_is_blocked_for_the_platform_alone(tmp_path):
+    """Neither the DS request nor the collection's other files lose anything."""
+    def member(path):
+        return Release(title="Handheld Collection", size=9_000_000_000, seeders=9, categories=(1000,),
+                       download_url="magnet:?xt=urn:btih:" + "a" * 40, protocol="torrent",
+                       indexer="T", torrent_file_path=path, file_selection_required=True)
+
+    app = ROMarr({"ROMARR_DATA": str(tmp_path / "state.json")})
+    picked, other = member("Set/Bionicle Heroes.zip"), member("Set/Contra Advance.zip")
+    app.queue.append(QueueItem(
+        "Bionicle Heroes", "gba", picked.title, 9, "import-failed", release_id=release_id(picked),
+        release_fault=True, failure_platform="gba", file_selection_required=True,
+        selected_file={"path": "Set/Bionicle Heroes.zip"}, detail="no Game Boy Advance ROM"))
+
+    assert app.retire_dead_downloads()["blocklisted"] == 1
+    assert app.blocklist.refuses(picked, "gba")
+    assert not app.blocklist.refuses(picked, "nds")
+    assert not app.blocklist.refuses(other, "gba")
+
+
+def test_a_retry_starts_without_the_last_attempts_blame(tmp_path, monkeypatch):
+    """The path mapping was wrong, was fixed, and then the disc was full."""
+    from romarr import app as app_module
+    from romarr.library import ImportResult
+
+    app, row = service(tmp_path, {"Bionicle Heroes (us).nds": b"\x00" * 4096})
+    app.import_finished()
+    assert row.release_fault and row.failure_platform == "gba"
+
+    monkeypatch.setattr(app_module, "import_rom",
+                        lambda *_a, **_k: [ImportResult(False, None, "No space left on device")])
+    app.import_finished(retry_failed=True)
+
+    assert row.state == "import-failed"
+    assert not row.release_fault and not row.failure_platform
+    assert app.retire_dead_downloads()["blocklisted"] == 0
 
 
 def test_an_outright_block_still_covers_every_platform():

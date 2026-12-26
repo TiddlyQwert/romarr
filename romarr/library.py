@@ -59,6 +59,23 @@ def is_archive_name(name):
     """Recognize complete archive extensions, including compressed TAR names."""
     return str(name).lower().endswith(ARCHIVE_SUFFIXES)
 
+
+#: A volume of a split archive: `.001`, `.r00` or `.z01`.
+_SPLIT_VOLUME = re.compile(r"\.(?:\d{3}|[r-z]\d{2})$", re.IGNORECASE)
+
+
+def _unread_name(name: str) -> bool:
+    """Whether a file's name says its contents are not known yet.
+
+    An archive nobody opened, one volume of an incomplete set, or a file its
+    client is still writing may each hold the ROM.
+    """
+    from .downloaders import IN_PROGRESS_SUFFIXES
+
+    return (is_archive_name(name) or _SPLIT_VOLUME.search(name) is not None
+            or PurePosixPath(name).suffix.lower() in IN_PROGRESS_SUFFIXES)
+
+
 #: Handled by the standard library, with no tool to install.
 _STDLIB_ARCHIVES = (".zip",)
 
@@ -2251,10 +2268,8 @@ def _import_rom_from_source(source, candidates, chosen_sets, download, platform,
         return [ImportResult(
             False, None,
             f"no {platform.name} ROM among {len(candidates)} file(s)",
-            # An archive left among the files was not looked into, so what it
-            # holds is not known and the release is not blamed.
-            no_rom=bool(candidates) and not any(
-                str(name).lower().endswith(ARCHIVE_SUFFIXES) for name in candidates))]
+            # A file whose contents are not known does not blame the release.
+            no_rom=bool(candidates) and not any(_unread_name(str(n)) for n in candidates))]
 
     # Optional request-aware gate: deliberately NOT activated by scheduled
     # imports until app.py binds it to a durable queue/source identity. Manual

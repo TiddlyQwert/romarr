@@ -255,6 +255,18 @@ class QueueItem:
     def __post_init__(self) -> None:
         self.id = str(self.id or "") or uuid.uuid4().hex
 
+    def import_again(self) -> None:
+        """Hand the row back to the import sweep, without the last answer.
+
+        That the download held no ROM for the platform is what one attempt
+        found. The next one decides again, and may fail for a reason that is
+        not the release's.
+        """
+        self.state = "grabbed"
+        if self.failure_platform:
+            self.release_fault = self.download_complete = False
+            self.failure_platform = ""
+
 
 @dataclass
 class SeerrRequest:
