@@ -1825,11 +1825,13 @@ def judge(release: Release, wanted: str,
         # platform, so PC keeps its category rules instead.
         return Judgement(-300, verdict=f"no {platform.name} evidence "
                                        "(platform name, extension, title ID, category or path)")
-    if platform is not None and platform.media != "digital" and not has_platform_evidence:
+    if platform is not None and platform.media != "digital" and not (
+            has_platform_evidence or in_dat or names_platform(release.title, platform.slug)):
         # `Bionicle Heroes (us)` names no console, and its indexer files it
         # under Nintendo DS. The category only breaks that silence: some
         # indexers file every handheld under DS, so `Trogdor GBA-MiRAGE` found
-        # there is still a GBA release.
+        # there is still a GBA release. A title ID or an exact DAT entry says
+        # as much as the name does.
         filed = filed_under(release.categories)
         if filed and not same_machine(filed, platform.slug):
             return Judgement(-300, verdict=f"the indexer files it under another platform ({filed})")

@@ -53,6 +53,22 @@ def test_a_title_that_names_the_console_outweighs_the_category(wanted, title, ca
     assert REASON not in judge(rel(title, categories, 8), wanted, by_slug(slug)).verdict
 
 
+def test_a_title_id_outweighs_the_category():
+    title = "The Last of Us Remastered [CUSA00552] + Update 1.11 + 3 DLC"
+    assert judge(rel(title, (1080,), 40_000), "The Last of Us Remastered", by_slug("ps4")).accepted
+    assert not judge(rel("The Last of Us Remastered", (1080,), 40_000),
+                     "The Last of Us Remastered", by_slug("ps4")).accepted
+
+
+def test_an_exact_dat_entry_outweighs_the_category():
+    """No-Intro names the console a dump was re-released on, not the one it is for."""
+    title = "Ufouria - The Saga (USA, Europe) (Wii U Virtual Console)"
+    nes, release = by_slug("nes"), rel(title, (1000, 1130), 1)
+    known = judge(release, "Ufouria: The Saga", nes, dat_entry=lambda name: name == title)
+    assert known.accepted, known.verdict
+    assert not judge(release, "Ufouria: The Saga", nes, dat_entry=lambda _name: False).accepted
+
+
 @pytest.mark.parametrize("categories", [
     (1000,), (1090,), (1000, 1090),       # Console and Other name no platform
     (1030,), (1060,), (1000, 1030),       # Wii and WiiWare hold GameCube releases too
