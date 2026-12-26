@@ -69,12 +69,17 @@ def _unread_name(name: str, *, unpacked: bool = False) -> bool:
 
     An archive nobody opened, one volume of an incomplete set, or a file its
     client is still writing may each hold the ROM. A member `unpacked` from an
-    archive is complete whatever it is called.
+    archive is complete whatever it is called, but `game.zip.partial` is still
+    an archive nobody opened.
     """
     from .downloaders import IN_PROGRESS_SUFFIXES
 
-    return (is_archive_name(name) or _SPLIT_VOLUME.search(name) is not None
-            or (not unpacked and PurePosixPath(name).suffix.lower() in IN_PROGRESS_SUFFIXES))
+    path = PurePosixPath(name)
+    if path.suffix.lower() in IN_PROGRESS_SUFFIXES:
+        if not unpacked:
+            return True
+        name = path.stem
+    return is_archive_name(name) or _SPLIT_VOLUME.search(name) is not None
 
 
 #: Handled by the standard library, with no tool to install.

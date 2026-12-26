@@ -169,6 +169,15 @@ def test_a_finished_archives_tmp_member_is_no_excuse(tmp_path):
     assert result.no_rom
 
 
+@pytest.mark.parametrize("name", ["game.zip.partial", "game.7z.001.part"])
+def test_an_archive_inside_an_archive_is_not_vouched_for(tmp_path, name):
+    archive = tmp_path / "g.zip"
+    with zipfile.ZipFile(archive, "w") as out:
+        out.writestr(name, b"\x00" * 64)
+    [result] = import_rom(archive, GBA, tmp_path / "lib")
+    assert not result.ok and not result.no_rom
+
+
 @pytest.mark.parametrize("keep_row", [True, False])
 def test_an_unblocked_release_that_fails_again_is_blocked_again(tmp_path, keep_row):
     """The row comes back under the release's own id, not under the block's."""
@@ -218,7 +227,8 @@ def test_a_file_of_a_collection_is_blocked_for_the_platform_alone(tmp_path):
     assert not app.blocklist.refuses(other, "gba")
 
 
-def test_an_unblocked_file_of_a_collection_keeps_its_scope(tmp_path):
+@pytest.mark.parametrize("keep_row", [True, False])
+def test_an_unblocked_file_of_a_collection_keeps_its_scope(tmp_path, keep_row):
     """Recovered, it is still one file of that torrent, and is blocked as one again."""
     class Client:
         name = romarr_id = "client-1"
@@ -232,11 +242,12 @@ def test_an_unblocked_file_of_a_collection_keeps_its_scope(tmp_path):
 
     app = ROMarr({"ROMARR_DATA": str(tmp_path / "state.json")})
     app.clients = [Client()]
+    app.store.settings["auto_clear_failed_queue"] = not keep_row
     base, scope = "btih:" + "a" * 40, "Set/Bionicle Heroes.zip"
     app.queue.append(QueueItem(
         "Bionicle Heroes", "gba", "Handheld Collection", 9, "import-failed", release_id=base,
         release_fault=True, failure_platform="gba", file_selection_required=True,
-        selected_file={"path": scope}, download_id="job-1", download_client="client-1",
+        failure_scope=scope, download_id="job-1", download_client="client-1",
         manual=True, detail="no Game Boy Advance ROM"))
     assert app.retire_dead_downloads()["blocklisted"] == 1
     [entry] = app.blocklist.as_items()

@@ -8669,7 +8669,9 @@ class ROMarr:
                     for q in self.queue:
                         if q.state in ("failed", "import-failed") and _same_job(q):
                             q.state, q.detail, q.at = "grabbed", "re-queued after unblock", now_iso()
-                            q.waited_at = q.failure_scope = q.failure_platform = ""
+                            q.waited_at = q.failure_platform = ""
+                            # Still the same one file of a collection, if it was one.
+                            q.failure_scope = str(entry.get("failure_scope") or "")
                             q.release_fault = q.blocklisted = False
                             if not q.download_client:
                                 q.download_client = client_id
