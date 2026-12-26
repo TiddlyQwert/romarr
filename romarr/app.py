@@ -154,7 +154,7 @@ from .notify import (ON_BAD_DUMP, ON_FAILURE, Message, Notifier,
                      FIELD_HELP, FIELD_LABELS, send_test,
                      update_available)
 from .profiles import (Blocklist, ReleaseProfile, platform_block_id, release_id,
-                       scoped_path, without_platform)
+                       scoped_path)
 from .upgrade import MANUAL_EXTENSIONS, is_upgrade, normalise_tag, scan as scan_directory
 from .metadata import (Metadata, calendar as metadata_calendar,
                        igdb_alternative_titles_for, igdb_catalog_config,
@@ -8080,12 +8080,14 @@ class ROMarr:
     def block_id(self, entry_id: str, *, title: str = "", indexer: str = "",
                  size: int = 0, reason: str = "", game: str = "",
                  platform: str = "", download_client: str = "",
-                 download_id: str = "", manual: bool = False) -> dict:
+                 download_id: str = "", manual: bool = False,
+                 release_id: str = "", failure_scope: str = "") -> dict:
         """Block one release identity, for callers holding a queue row."""
         entry = self.blocklist.add_entry(
             entry_id, title=title, indexer=indexer, size=size, reason=reason,
             game=game, platform=platform, download_client=download_client,
             download_id=download_id, manual=manual,
+            release_id=release_id, failure_scope=failure_scope,
         )
         self.store.put_item("blocklist", entry)
         return entry
@@ -8158,7 +8160,8 @@ class ROMarr:
                       reason=reason, game=row.game, platform=row.platform,
                       download_client=row.download_client,
                       download_id=row.download_id,
-                      manual=bool(getattr(row, "manual", False)))
+                      manual=bool(getattr(row, "manual", False)),
+                      release_id=row.release_id, failure_scope=scope)
         row.blocklisted = True
         self.store.record(Event(kind="ignored", game=row.game,
                                 platform=row.platform, release=row.release,
@@ -8585,8 +8588,7 @@ class ROMarr:
 
         Returns ``(client_id, download_id, is_completed)`` or ``("", "", False)``.
         """
-        entry_id = without_platform(str(entry.get("id") or "").strip().lower(),
-                                    str(entry.get("platform") or "").strip())
+        entry_id = str(entry.get("release_id") or entry.get("id") or "").strip().lower()
         btih = entry_id[5:] if entry_id.startswith("btih:") else ""
         wanted_id = str(entry.get("download_id") or "").strip().lower()
         wanted_title = str(entry.get("title") or "").strip().casefold()
@@ -8652,8 +8654,9 @@ class ROMarr:
             title = str(entry.get("title") or "").strip()
             game = str(entry.get("game") or title).strip()
             platform = str(entry.get("platform") or "").strip()
-            # A row is known by its release; the platform is the block's own.
-            blocked_release = without_platform(str(entry_id), platform)
+            # A row is known by its release, not by a block narrowed to one
+            # file or platform of it.
+            blocked_release = str(entry.get("release_id") or entry_id)
             client_id, dl_id, is_completed = self._find_client_download_for_block(entry)
             if client_id and dl_id:
                 with self.store._lock:
@@ -8692,6 +8695,7 @@ class ROMarr:
                         release_id=blocked_release,
                         download_client=client_id,
                         download_id=dl_id,
+                        failure_scope=str(entry.get("failure_scope") or ""),
                         manual=bool(entry.get("manual", False)),
                     ))
                 requeued = True

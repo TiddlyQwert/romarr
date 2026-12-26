@@ -491,11 +491,6 @@ def platform_block_id(entry_id: str, platform: str) -> str:
     return f"{entry_id}@platform:{platform}"
 
 
-def without_platform(entry_id: str, platform: str) -> str:
-    """The identity a `platform_block_id` was made from; any other id as it is."""
-    return entry_id.removesuffix(platform_block_id("", platform)) if platform else entry_id
-
-
 def blocklist_ids(release, platform: str = "") -> tuple[str, ...]:
     """Every blocklist identity that refuses `release` for `platform`.
 
@@ -540,7 +535,8 @@ class Blocklist:
     def add_entry(self, entry_id: str, *, title: str = "", indexer: str = "",
                   size: int = 0, reason: str = "", game: str = "",
                   platform: str = "", download_client: str = "",
-                  download_id: str = "", manual: bool = False) -> dict:
+                  download_id: str = "", manual: bool = False,
+                  release_id: str = "", failure_scope: str = "") -> dict:
         """Block an identity rather than a release object.
 
         A dead download is retired long after the `Release` that started it
@@ -549,6 +545,10 @@ class Blocklist:
         matches exactly the same thing a later search will compute, which
         recomputing from a reconstructed object would not: an id taken from
         an infohash cannot be rebuilt out of a title and a size.
+
+        `release_id` and `failure_scope` say which release, and which file of
+        it, an id narrowed to a file or a platform was made from, so lifting
+        the block can bring back the download it belongs to.
         """
         entry = {
             "id": str(entry_id),
@@ -568,6 +568,10 @@ class Blocklist:
             entry["download_id"] = download_id
         if manual:
             entry["manual"] = True
+        if release_id and release_id != entry["id"]:
+            entry["release_id"] = release_id
+        if failure_scope:
+            entry["failure_scope"] = failure_scope
         self._entries[entry["id"]] = entry
         return entry
 

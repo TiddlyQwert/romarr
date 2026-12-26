@@ -218,6 +218,39 @@ def test_a_file_of_a_collection_is_blocked_for_the_platform_alone(tmp_path):
     assert not app.blocklist.refuses(other, "gba")
 
 
+def test_an_unblocked_file_of_a_collection_keeps_its_scope(tmp_path):
+    """Recovered, it is still one file of that torrent, and is blocked as one again."""
+    class Client:
+        name = romarr_id = "client-1"
+        protocol, configured = "torrent", True
+
+        def completed(self, *_a, **_k):
+            return []
+
+        def torrents(self, *_a, **_k):
+            return [{"id": "job-1", "hash": "a" * 40, "name": "Handheld Collection", "progress": 0.5}]
+
+    app = ROMarr({"ROMARR_DATA": str(tmp_path / "state.json")})
+    app.clients = [Client()]
+    base, scope = "btih:" + "a" * 40, "Set/Bionicle Heroes.zip"
+    app.queue.append(QueueItem(
+        "Bionicle Heroes", "gba", "Handheld Collection", 9, "import-failed", release_id=base,
+        release_fault=True, failure_platform="gba", file_selection_required=True,
+        selected_file={"path": scope}, download_id="job-1", download_client="client-1",
+        manual=True, detail="no Game Boy Advance ROM"))
+    assert app.retire_dead_downloads()["blocklisted"] == 1
+    [entry] = app.blocklist.as_items()
+    assert entry["id"] == f"{base}#{entry['failure_scope']}@platform:gba"
+
+    assert app.unblock_and_recover(entry["id"])["requeued"]
+    [row] = [q for q in app.queue if q.download_id]
+    assert (row.release_id, row.failure_scope) == (base, entry["failure_scope"])
+
+    row.state, row.release_fault, row.failure_platform = "import-failed", True, "gba"
+    assert app.retire_dead_downloads()["blocklisted"] == 1
+    assert [e["id"] for e in app.blocklist.as_items()] == [entry["id"]]
+
+
 def test_a_retry_starts_without_the_last_attempts_blame(tmp_path, monkeypatch):
     """The path mapping was wrong, was fixed, and then the disc was full."""
     from romarr import app as app_module
